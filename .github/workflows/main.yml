@@ -12,7 +12,8 @@ jobs:
 
       - name: Install build tools
         run: |
-          sudo apt-get update && sudo apt-get install -y bc bison flex libssl-dev make libc6-dev libncurses5-dev lld llvm clang gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu curl
+          sudo apt-get update
+          sudo apt-get install -y bc bison flex libssl-dev make curl git cpio zip clang lld gcc-aarch64-linux-gnu
 
       - name: Add KernelSU v0.9.5 (Non-GKI)
         run: |
@@ -21,21 +22,17 @@ jobs:
       - name: Enable KSU and KPROBES in defconfig
         run: |
           DEFCONFIG="arch/arm64/configs/f22_00_defconfig"
-          scripts/config --file "$DEFCONFIG" --enable KSU || true
-          scripts/config --file "$DEFCONFIG" --enable KPROBES || true
+          scripts/config --file "$DEFCONFIG" --enable KSU || echo "CONFIG_KSU=y" >> "$DEFCONFIG"
+          scripts/config --file "$DEFCONFIG" --enable KPROBES || echo "CONFIG_KPROBES=y" >> "$DEFCONFIG"
 
       - name: Compile kernel
         env:
           ARCH: arm64
           SUBARCH: arm64
           CROSS_COMPILE: aarch64-linux-gnu-
-          CC: clang
-          CLANG_TRIPLE: aarch64-linux-gnu-
         run: |
-          make -j"$(nproc)" O=out ARCH=arm64 CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- f22_00_defconfig
-          scripts/config --file out/.config --disable CONFIG_CC_STACKPROTECTOR_STRONG --disable CONFIG_SEC_PERFMON --disable CONFIG_KPERFMON --disable CONFIG_PERFMON || true
-          make -j"$(nproc)" O=out ARCH=arm64 CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- LLVM_IAS=0 olddefconfig
-          make -j"$(nproc)" O=out ARCH=arm64 CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- LLVM_IAS=0
+          make O=out f22_00_defconfig
+          make -j"$(nproc)" O=out
 
       - name: Upload kernel image
         uses: actions/upload-artifact@v4
