@@ -33,7 +33,7 @@ jobs:
           CLANG_TRIPLE: aarch64-linux-gnu-
         run: |
           make -j"$(nproc)" O=out ARCH=arm64 CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- f22_00_defconfig
-          scripts/config --file out/.config --disable CONFIG_CC_STACKPROTECTOR_STRONG || true
+          scripts/config --file out/.config --disable CONFIG_CC_STACKPROTECTOR_STRONG --disable CONFIG_SEC_PERFMON --disable CONFIG_KPERFMON --disable CONFIG_PERFMON || true
           make -j"$(nproc)" O=out ARCH=arm64 CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- LLVM_IAS=0 olddefconfig
           make -j"$(nproc)" O=out ARCH=arm64 CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- LLVM_IAS=0
 
