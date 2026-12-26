@@ -1,0 +1,44 @@
+name: Build KernelSU Non-GKI
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout kernel source
+        uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison flex libssl-dev make curl git cpio zip clang lld gcc-aarch64-linux-gnu
+
+      - name: Add KernelSU v0.9.5 (Non-GKI)
+        run: |
+          curl -LSs "https://raw.githubusercontent.com/tiann/KernelSU/main/kernel/setup.sh" | bash -s v0.9.5
+
+      - name: Enable KSU and KPROBES in defconfig
+        run: |
+          DEFCONFIG=$(find arch/arm64/configs -maxdepth 2 -name "*e225*" -o -name "*a22*" -o -name "*m32*" | head -n 1)
+          echo "Using defconfig: $DEFCONFIG"
+          scripts/config --file "$DEFCONFIG" --enable KSU || echo "CONFIG_KSU=y" >> "$DEFCONFIG"
+          scripts/config --file "$DEFCONFIG" --enable KPROBES || echo "CONFIG_KPROBES=y" >> "$DEFCONFIG"
+
+      - name: Compile kernel
+        env:
+          ARCH: arm64
+          SUBARCH: arm64
+          CROSS_COMPILE: aarch64-linux-gnu-
+        run: |
+          DEFCONFIG=$(find arch/arm64/configs -maxdepth 2 -name "*e225*" -o -name "*a22*" -o -name "*m32*" | head -n 1)
+          make O=out "$(basename "$DEFCONFIG")"
+          make -j"$(nproc)" O=out
+
+      - name: Upload kernel image
+        uses: actions/upload-artifact@v4
+        with:
+          name: ksu-kernel
+          path: |
+            out/arch/arm64/boot/Image*
