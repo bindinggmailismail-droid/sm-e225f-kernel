@@ -32,8 +32,10 @@ jobs:
           CC: clang
           CLANG_TRIPLE: aarch64-linux-gnu-
         run: |
-          make -j"$(nproc)" O=out CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- f22_00_defconfig
-          make -j"$(nproc)" O=out CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- LLVM_IAS=0
+          make -j"$(nproc)" O=out ARCH=arm64 CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- f22_00_defconfig
+          scripts/config --file out/.config --disable CONFIG_CC_STACKPROTECTOR_STRONG || true
+          make -j"$(nproc)" O=out ARCH=arm64 CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- LLVM_IAS=0 olddefconfig
+          make -j"$(nproc)" O=out ARCH=arm64 CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- LLVM_IAS=0
 
       - name: Upload kernel image
         uses: actions/upload-artifact@v4
