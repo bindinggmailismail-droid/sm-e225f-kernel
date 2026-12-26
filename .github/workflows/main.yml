@@ -21,8 +21,7 @@ jobs:
 
       - name: Enable KSU and KPROBES in defconfig
         run: |
-          DEFCONFIG=$(find arch/arm64/configs -maxdepth 2 -name "*e225*" -o -name "*a22*" -o -name "*m32*" | head -n 1)
-          echo "Using defconfig: $DEFCONFIG"
+          DEFCONFIG="arch/arm64/configs/f22_00_defconfig"
           scripts/config --file "$DEFCONFIG" --enable KSU || echo "CONFIG_KSU=y" >> "$DEFCONFIG"
           scripts/config --file "$DEFCONFIG" --enable KPROBES || echo "CONFIG_KPROBES=y" >> "$DEFCONFIG"
 
@@ -32,8 +31,7 @@ jobs:
           SUBARCH: arm64
           CROSS_COMPILE: aarch64-linux-gnu-
         run: |
-          DEFCONFIG=$(find arch/arm64/configs -maxdepth 2 -name "*e225*" -o -name "*a22*" -o -name "*m32*" | head -n 1)
-          make O=out "$(basename "$DEFCONFIG")"
+          make O=out f22_00_defconfig
           make -j"$(nproc)" O=out
 
       - name: Upload kernel image
