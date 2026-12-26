@@ -31,12 +31,14 @@ jobs:
           CROSS_COMPILE: aarch64-linux-gnu-
           CC: clang
           CLANG_TRIPLE: aarch64-linux-gnu-
+          AS: aarch64-linux-gnu-as
+          LD: aarch64-linux-gnu-ld
         run: |
           set -o pipefail
-          make -j"$(nproc)" O=out ARCH=arm64 CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- f22_00_defconfig
+          make -j"$(nproc)" O=out ARCH=arm64 CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- AS=aarch64-linux-gnu-as f22_00_defconfig
           scripts/config --file out/.config --disable CONFIG_CC_STACKPROTECTOR_STRONG --disable CONFIG_SEC_PERFMON --disable CONFIG_KPERFMON --disable CONFIG_PERFMON || true
-          make -j"$(nproc)" O=out ARCH=arm64 CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- LLVM_IAS=0 olddefconfig
-          make -j1 O=out ARCH=arm64 CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- LLVM_IAS=0 2>&1 | tee build.log
+          make -j"$(nproc)" O=out ARCH=arm64 CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- AS=aarch64-linux-gnu-as olddefconfig
+          make -j"$(nproc)" O=out ARCH=arm64 CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- AS=aarch64-linux-gnu-as 2>&1 | tee build.log
 
       - name: Upload build log on failure
         if: failure()
