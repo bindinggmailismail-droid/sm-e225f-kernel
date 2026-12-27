@@ -16,17 +16,21 @@ jobs:
           sudo apt-get install -y \
             bc bison build-essential cpio curl flex git \
             libelf-dev libncurses5-dev libssl-dev lz4 \
-            python3 python2 unzip zip zlib1g-dev
+            python3 python2 unzip zip zlib1g-dev \
+            binutils-aarch64-linux-gnu binutils-arm-linux-gnueabi
 
       - name: Setup Clang toolchain
         run: |
           git clone --depth=1 https://github.com/kdrag0n/proton-clang.git toolchain
+          ln -sf "$(which aarch64-linux-gnu-as)" toolchain/bin/aarch64-linux-gnu-as
+          ln -sf "$(which aarch64-linux-gnu-as)" toolchain/bin/as
+          ln -sf "$(which arm-linux-gnueabi-as)" toolchain/bin/arm-linux-gnueabi-as
 
       - name: Configure and build kernel
         env:
           DEFCONFIG: "f22_00_defconfig"
         run: |
-          export PATH="$PWD/toolchain/bin:$PATH"
+          export PATH="$PWD/toolchain/bin:/usr/bin:$PATH"
           export ARCH=arm64
           export SUBARCH=arm64
           export CC=clang
@@ -41,7 +45,7 @@ jobs:
           export CROSS_COMPILE_ARM32=arm-linux-gnueabi-
 
           mkdir -p out
-          make O=out CC=clang $DEFCONFIG
+          make -C "$PWD" O="$PWD/out" CC=clang "$DEFCONFIG"
 
           ./scripts/config --file out/.config -e KALLSYMS
           ./scripts/config --file out/.config -e KALLSYMS_ALL
@@ -49,23 +53,23 @@ jobs:
           ./scripts/config --file out/.config -e HAVE_KPROBES
           ./scripts/config --file out/.config -e KPROBE_EVENTS
           ./scripts/config --file out/.config -d CC_STACKPROTECTOR_STRONG
-          make O=out CC=clang olddefconfig
+          make -C "$PWD" O="$PWD/out" CC=clang olddefconfig
 
-          make -j$(nproc --all) O=out \
+          set -o pipefail
+          make -j$(nproc --all) -C "$PWD" O="$PWD/out" \
             CC=clang \
-            AS=llvm-as \
             LD=ld.lld \
             AR=llvm-ar \
             NM=llvm-nm \
             OBJCOPY=llvm-objcopy \
             OBJDUMP=llvm-objdump \
             STRIP=llvm-strip \
-            LLVM=1 \
-            LLVM_IAS=1 \
             CLANG_TRIPLE=aarch64-linux-gnu- \
             CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
             KCFLAGS="-Wno-error" 2>&1 | tee out/build.log
+
+          test -f out/arch/arm64/boot/Image || test -f out/arch/arm64/boot/Image.gz-dtb
 
       - name: Upload built kernel images and log
         if: always()
