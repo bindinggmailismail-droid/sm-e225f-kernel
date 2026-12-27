@@ -1,0 +1,58 @@
+name: Build SM-E225F Kernel
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            bc bison build-essential cpio curl flex git \
+            libelf-dev libncurses5-dev libssl-dev lz4 \
+            python3 python2 unzip zip zlib1g-dev
+
+      - name: Setup Clang toolchain
+        run: |
+          git clone --depth=1 https://github.com/kdrag0n/proton-clang.git toolchain
+
+      - name: Configure and build kernel
+        env:
+          DEFCONFIG: "f22_00_defconfig"
+        run: |
+          export PATH="$PWD/toolchain/bin:$PATH"
+          export ARCH=arm64
+          export SUBARCH=arm64
+
+          mkdir -p out
+          make O=out $DEFCONFIG
+
+          ./scripts/config --file out/.config -e KALLSYMS
+          ./scripts/config --file out/.config -e KALLSYMS_ALL
+          ./scripts/config --file out/.config -e KPROBES
+          ./scripts/config --file out/.config -e HAVE_KPROBES
+          ./scripts/config --file out/.config -e KPROBE_EVENTS
+          make O=out olddefconfig
+
+          make -j$(nproc --all) O=out \
+            CC=clang \
+            CLANG_TRIPLE=aarch64-linux-gnu- \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
+            KCFLAGS="-Wno-error"
+
+      - name: Upload built kernel images
+        uses: actions/upload-artifact@v4
+        with:
+          name: SM-E225F-Kernel-Image
+          path: |
+            out/arch/arm64/boot/Image
+            out/arch/arm64/boot/Image.gz
+            out/arch/arm64/boot/Image.gz-dtb
+          if-no-files-found: warn
