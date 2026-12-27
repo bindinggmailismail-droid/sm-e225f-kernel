@@ -26,13 +26,6 @@ jobs:
           ln -sf "$(which aarch64-linux-gnu-as)" toolchain/bin/aarch64-linux-gnu-as
           ln -sf "$(which arm-linux-gnueabi-as)" toolchain/bin/arm-linux-gnueabi-as
 
-      - name: Patch CCCI DPMAIF build flags
-        run: |
-          ECCCI_MK="drivers/misc/mediatek/eccci/hif/Makefile"
-          if [ -f "$ECCCI_MK" ]; then
-            printf '\nccflags-y += -Wno-error=int-to-pointer-cast -Wno-cast-to-smaller-integer-type\n' >> "$ECCCI_MK"
-          fi
-
       - name: Configure and build kernel
         env:
           DEFCONFIG: "f22_00_defconfig"
@@ -80,7 +73,7 @@ jobs:
             CLANG_TRIPLE=aarch64-linux-gnu- \
             CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
-            KCFLAGS="-Wno-error -Wno-error=int-to-pointer-cast -Wno-cast-to-smaller-integer-type" 2>&1 | tee out/build.log
+            KCFLAGS="-Wno-error -Wno-unknown-warning-option" 2>&1 | tee out/build.log
 
           test -f out/arch/arm64/boot/Image || test -f out/arch/arm64/boot/Image.gz-dtb
 
