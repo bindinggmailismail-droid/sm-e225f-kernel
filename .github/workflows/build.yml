@@ -22,6 +22,7 @@ jobs:
       - name: Setup Clang toolchain
         run: |
           git clone --depth=1 https://github.com/kdrag0n/proton-clang.git toolchain
+          rm -f toolchain/bin/as
           ln -sf "$(which aarch64-linux-gnu-as)" toolchain/bin/aarch64-linux-gnu-as
           ln -sf "$(which arm-linux-gnueabi-as)" toolchain/bin/arm-linux-gnueabi-as
 
