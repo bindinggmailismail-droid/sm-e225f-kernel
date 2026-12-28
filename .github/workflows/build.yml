@@ -37,6 +37,13 @@ jobs:
             printf '\nccflags-y += -Wno-error=pointer-to-int-cast\n' >> "$ECCCI_MK"
           fi
 
+      - name: Fix MTK VCU duplicate symbol
+        run: |
+          VCU_MK="drivers/media/platform/mtk-vcu/Makefile"
+          if [ -f "$VCU_MK" ]; then
+            awk '!seen[$0]++ || !/mtk_vcodec_mem/' "$VCU_MK" > "${VCU_MK}.tmp" && mv "${VCU_MK}.tmp" "$VCU_MK"
+          fi
+
       - name: Configure and build kernel
         env:
           DEFCONFIG: "f22_00_defconfig"
