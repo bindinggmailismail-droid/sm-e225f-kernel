@@ -26,6 +26,17 @@ jobs:
           ln -sf "$(which aarch64-linux-gnu-as)" toolchain/bin/aarch64-linux-gnu-as
           ln -sf "$(which arm-linux-gnueabi-as)" toolchain/bin/arm-linux-gnueabi-as
 
+      - name: Fix CCCI DPMAIF pointer-to-int cast
+        run: |
+          TARGET="drivers/misc/mediatek/eccci/hif/ccci_hif_dpmaif.c"
+          if [ -f "$TARGET" ]; then
+            sed -i 's/(u32)data_64ptr/(unsigned long)data_64ptr/g; s/(u32)data_8ptr/(unsigned long)data_8ptr/g' "$TARGET"
+          fi
+          ECCCI_MK="drivers/misc/mediatek/eccci/hif/Makefile"
+          if [ -f "$ECCCI_MK" ]; then
+            printf '\nccflags-y += -Wno-error=pointer-to-int-cast\n' >> "$ECCCI_MK"
+          fi
+
       - name: Configure and build kernel
         env:
           DEFCONFIG: "f22_00_defconfig"
@@ -73,7 +84,7 @@ jobs:
             CLANG_TRIPLE=aarch64-linux-gnu- \
             CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
-            KCFLAGS="-Wno-error -Wno-unknown-warning-option" 2>&1 | tee out/build.log
+            KCFLAGS="-Wno-error -Wno-unknown-warning-option -Wno-error=pointer-to-int-cast" 2>&1 | tee out/build.log
 
           test -f out/arch/arm64/boot/Image || test -f out/arch/arm64/boot/Image.gz-dtb
 
