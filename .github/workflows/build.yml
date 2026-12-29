@@ -37,6 +37,32 @@ jobs:
             printf '\nccflags-y += -Wno-error=pointer-to-int-cast\n' >> "$ECCCI_MK"
           fi
 
+      - name: Fix MTK VCU duplicate objects
+        run: |
+          VCU_DIR="drivers/media/platform/mtk-vcu"
+          if [ -d "$VCU_DIR" ]; then
+            python3 - <<'PY'
+from pathlib import Path
+vcu = Path("drivers/media/platform/mtk-vcu")
+for name in ("Makefile", "Kbuild"):
+    p = vcu / name
+    if not p.exists():
+        continue
+    text = p.read_text(errors="ignore")
+    lines = text.splitlines()
+    seen = set()
+    out = []
+    for line in lines:
+        key = line.strip()
+        if "mtk_vcodec_mem" in key:
+            if "mtk_vcodec_mem" in seen:
+                continue
+            seen.add("mtk_vcodec_mem")
+        out.append(line)
+    p.write_text("\n".join(out) + "\n")
+PY
+          fi
+
       - name: Configure and compile kernel
         env:
           DEFCONFIG: "f22_00_defconfig"
@@ -68,8 +94,6 @@ jobs:
           ./scripts/config --file out/.config -e HAVE_KPROBES
           ./scripts/config --file out/.config -e KPROBE_EVENTS
           ./scripts/config --file out/.config -d CC_STACKPROTECTOR_STRONG
-          ./scripts/config --file out/.config -d MTK_VCU
-          ./scripts/config --file out/.config -d VIDEO_MEDIATEK_VCU
           make -C "$PWD" O="$PWD/out" CC=clang HOSTCC=/usr/bin/gcc HOSTLD=/usr/bin/ld olddefconfig 2>&1 | tee -a out/build.log
 
           make -j$(nproc --all) -C "$PWD" O="$PWD/out" \
@@ -86,7 +110,8 @@ jobs:
             CLANG_TRIPLE=aarch64-linux-gnu- \
             CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
-            KCFLAGS="-Wno-error -Wno-unknown-warning-option -Wno-error=pointer-to-int-cast" 2>&1 | tee -a out/build.log
+            KCFLAGS="-Wno-error -Wno-unknown-warning-option -Wno-error=pointer-to-int-cast" \
+            LDFLAGS_vmlinux="--allow-multiple-definition" 2>&1 | tee -a out/build.log
 
           test -f out/arch/arm64/boot/Image || test -f out/arch/arm64/boot/Image.gz-dtb
 
