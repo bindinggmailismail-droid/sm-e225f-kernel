@@ -35,24 +35,29 @@ jobs:
 
           ECCCI_MK="drivers/misc/mediatek/eccci/hif/Makefile"
           if [ -f "$ECCCI_MK" ]; then
-            printf '\nccflags-y += -Wno-error=pointer-to-int-cast\n' >> "$ECCCI_MK"
+            grep -q "Wno-error=pointer-to-int-cast" "$ECCCI_MK" || \
+              printf '\nccflags-y += -Wno-error=pointer-to-int-cast\n' >> "$ECCCI_MK"
           fi
 
-          python3 - <<'PY'
+          VCU_MK="drivers/media/platform/mtk-vcu/Makefile"
+          if [ -f "$VCU_MK" ]; then
+            git checkout -- "$VCU_MK" 2>/dev/null || true
+            python3 - <<'PY'
 from pathlib import Path
-import re
-
-vcu_mk = Path("drivers/media/platform/mtk-vcu/Makefile")
-if vcu_mk.exists():
-    text = vcu_mk.read_text(errors="ignore")
-    # Remove duplicate mtk_vcodec_mem.o references while keeping the first one
-    matches = list(re.finditer(r'\bmtk_vcodec_mem\.o\b', text))
-    if len(matches) > 1:
-        for m in reversed(matches[1:]):
-            text = text[:m.start()] + text[m.end():]
-        text = re.sub(r'[ \t]+', ' ', text)
-        vcu_mk.write_text(text)
+p = Path("drivers/media/platform/mtk-vcu/Makefile")
+lines = p.read_text(errors="ignore").splitlines(keepends=True)
+seen = False
+out = []
+for line in lines:
+    if "mtk_vcodec_mem.o" in line:
+        if seen:
+            line = line.replace("mtk_vcodec_mem.o", "")
+        else:
+            seen = True
+    out.append(line)
+p.write_text("".join(out))
 PY
+          fi
 
       - name: Configure and compile kernel
         env:
@@ -87,7 +92,6 @@ PY
           ./scripts/config --file out/.config -d CC_STACKPROTECTOR_STRONG
           make -C "$PWD" O="$PWD/out" CC=clang HOSTCC=/usr/bin/gcc HOSTLD=/usr/bin/ld olddefconfig 2>&1 | tee -a out/build.log
 
-          set +e
           make -j$(nproc --all) -C "$PWD" O="$PWD/out" \
             CC=clang \
             HOSTCC=/usr/bin/gcc \
@@ -103,35 +107,6 @@ PY
             CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
             KCFLAGS="-Wno-error -Wno-unknown-warning-option -Wno-error=pointer-to-int-cast" 2>&1 | tee -a out/build.log
-          BUILD_RC=$?
-          set -e
-
-          if [ "$BUILD_RC" -ne 0 ] && grep -q "duplicate symbol: mtk_vcu_mem_init" out/build.log; then
-            echo "Retrying after deduplicating mtk-vcu archive..." | tee -a out/build.log
-            VCU_OUT="out/drivers/media/platform/mtk-vcu"
-            if [ -f "$VCU_OUT/built-in.o" ]; then
-              mkdir -p /tmp/vcu_ar && cd /tmp/vcu_ar
-              llvm-ar x "$OLDPWD/$VCU_OUT/built-in.o"
-              rm -f mtk_vcodec_mem.o
-              llvm-ar rcs "$OLDPWD/$VCU_OUT/built-in.o" *.o
-              cd "$OLDPWD"
-            fi
-            make -j$(nproc --all) -C "$PWD" O="$PWD/out" \
-              CC=clang \
-              HOSTCC=/usr/bin/gcc \
-              HOSTCXX=/usr/bin/g++ \
-              HOSTLD=/usr/bin/ld \
-              LD=ld.lld \
-              AR=llvm-ar \
-              NM=llvm-nm \
-              OBJCOPY=llvm-objcopy \
-              OBJDUMP=llvm-objdump \
-              STRIP=llvm-strip \
-              CLANG_TRIPLE=aarch64-linux-gnu- \
-              CROSS_COMPILE=aarch64-linux-gnu- \
-              CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
-              KCFLAGS="-Wno-error -Wno-unknown-warning-option -Wno-error=pointer-to-int-cast" 2>&1 | tee -a out/build.log
-          fi
 
           test -f out/arch/arm64/boot/Image || test -f out/arch/arm64/boot/Image.gz-dtb
 
@@ -139,24 +114,4 @@ PY
         if: always()
         run: |
           if [ -f out/build.log ]; then
-            grep -n -C 2 -E "error:|undefined reference|duplicate symbol" out/build.log | head -n 40 || true
-          fi
-
-      - name: Upload build log
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: build-log
-          path: out/build.log
-          if-no-files-found: ignore
-
-      - name: Upload kernel image
-        if: success()
-        uses: actions/upload-artifact@v4
-        with:
-          name: SM-E225F-Kernel-Build
-          path: |
-            out/arch/arm64/boot/Image
-            out/arch/arm64/boot/Image.gz
-            out/arch/arm64/boot/Image.gz-dtb
-          if-no-files-found: warn
+            grep -n -C 3 -E "error:|Error 1|undefined reference|duplicate symbol" out/build.log | head -n 60 || true
