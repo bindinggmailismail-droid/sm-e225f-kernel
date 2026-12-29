@@ -39,9 +39,30 @@ jobs:
 
       - name: Fix MTK VCU duplicate symbol
         run: |
-          VCU_MK="drivers/media/platform/mtk-vcu/Makefile"
-          if [ -f "$VCU_MK" ]; then
-            awk '!seen[$0]++ || !/mtk_vcodec_mem/' "$VCU_MK" > "${VCU_MK}.tmp" && mv "${VCU_MK}.tmp" "$VCU_MK"
+          VCU_DIR="drivers/media/platform/mtk-vcu"
+          if [ -d "$VCU_DIR" ]; then
+            grep -rn "mtk_vcodec_mem\.c" "$VCU_DIR" || true
+            for f in "$VCU_DIR"/*.c; do
+              [ -f "$f" ] || continue
+              [ "$(basename "$f")" = "mtk_vcodec_mem.c" ] && continue
+              sed -i 's|^\([[:space:]]*#[[:space:]]*include[[:space:]]*["<].*mtk_vcodec_mem\.c[">]\)|/* \1 */|g' "$f"
+            done
+            if [ -f "$VCU_DIR/Makefile" ]; then
+              python3 - <<'PY'
+from pathlib import Path
+p = Path("drivers/media/platform/mtk-vcu/Makefile")
+lines = p.read_text(errors="ignore").splitlines()
+seen_mem = False
+out = []
+for line in lines:
+    if "mtk_vcodec_mem" in line:
+        if seen_mem:
+            continue
+        seen_mem = True
+    out.append(line)
+p.write_text("\n".join(out) + "\n")
+PY
+            fi
           fi
 
       - name: Configure and build kernel
@@ -66,6 +87,7 @@ jobs:
           export CROSS_COMPILE_ARM32=arm-linux-gnueabi-
 
           mkdir -p out
+          rm -rf out/drivers/media/platform/mtk-vcu
           make -C "$PWD" O="$PWD/out" CC=clang HOSTCC=/usr/bin/gcc HOSTLD=/usr/bin/ld "$DEFCONFIG"
 
           ./scripts/config --file out/.config -e KALLSYMS
