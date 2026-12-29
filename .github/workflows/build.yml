@@ -26,42 +26,33 @@ jobs:
           ln -sf "$(which aarch64-linux-gnu-as)" toolchain/bin/aarch64-linux-gnu-as
           ln -sf "$(which arm-linux-gnueabi-as)" toolchain/bin/arm-linux-gnueabi-as
 
-      - name: Fix CCCI DPMAIF pointer-to-int cast
+      - name: Apply source compatibility fixes
         run: |
           TARGET="drivers/misc/mediatek/eccci/hif/ccci_hif_dpmaif.c"
           if [ -f "$TARGET" ]; then
             sed -i 's/(u32)data_64ptr/(unsigned long)data_64ptr/g; s/(u32)data_8ptr/(unsigned long)data_8ptr/g' "$TARGET"
           fi
+
           ECCCI_MK="drivers/misc/mediatek/eccci/hif/Makefile"
           if [ -f "$ECCCI_MK" ]; then
             printf '\nccflags-y += -Wno-error=pointer-to-int-cast\n' >> "$ECCCI_MK"
           fi
 
-      - name: Fix MTK VCU duplicate objects
-        run: |
-          VCU_DIR="drivers/media/platform/mtk-vcu"
-          if [ -d "$VCU_DIR" ]; then
-            python3 - <<'PY'
+          python3 - <<'PY'
 from pathlib import Path
-vcu = Path("drivers/media/platform/mtk-vcu")
-for name in ("Makefile", "Kbuild"):
-    p = vcu / name
-    if not p.exists():
-        continue
-    text = p.read_text(errors="ignore")
-    lines = text.splitlines()
-    seen = set()
-    out = []
-    for line in lines:
-        key = line.strip()
-        if "mtk_vcodec_mem" in key:
-            if "mtk_vcodec_mem" in seen:
-                continue
-            seen.add("mtk_vcodec_mem")
-        out.append(line)
-    p.write_text("\n".join(out) + "\n")
+import re
+
+vcu_mk = Path("drivers/media/platform/mtk-vcu/Makefile")
+if vcu_mk.exists():
+    text = vcu_mk.read_text(errors="ignore")
+    # Remove duplicate mtk_vcodec_mem.o references while keeping the first one
+    matches = list(re.finditer(r'\bmtk_vcodec_mem\.o\b', text))
+    if len(matches) > 1:
+        for m in reversed(matches[1:]):
+            text = text[:m.start()] + text[m.end():]
+        text = re.sub(r'[ \t]+', ' ', text)
+        vcu_mk.write_text(text)
 PY
-          fi
 
       - name: Configure and compile kernel
         env:
@@ -96,6 +87,7 @@ PY
           ./scripts/config --file out/.config -d CC_STACKPROTECTOR_STRONG
           make -C "$PWD" O="$PWD/out" CC=clang HOSTCC=/usr/bin/gcc HOSTLD=/usr/bin/ld olddefconfig 2>&1 | tee -a out/build.log
 
+          set +e
           make -j$(nproc --all) -C "$PWD" O="$PWD/out" \
             CC=clang \
             HOSTCC=/usr/bin/gcc \
@@ -110,22 +102,48 @@ PY
             CLANG_TRIPLE=aarch64-linux-gnu- \
             CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
-            KCFLAGS="-Wno-error -Wno-unknown-warning-option -Wno-error=pointer-to-int-cast" \
-            LDFLAGS_vmlinux="--allow-multiple-definition" 2>&1 | tee -a out/build.log
+            KCFLAGS="-Wno-error -Wno-unknown-warning-option -Wno-error=pointer-to-int-cast" 2>&1 | tee -a out/build.log
+          BUILD_RC=$?
+          set -e
+
+          if [ "$BUILD_RC" -ne 0 ] && grep -q "duplicate symbol: mtk_vcu_mem_init" out/build.log; then
+            echo "Retrying after deduplicating mtk-vcu archive..." | tee -a out/build.log
+            VCU_OUT="out/drivers/media/platform/mtk-vcu"
+            if [ -f "$VCU_OUT/built-in.o" ]; then
+              mkdir -p /tmp/vcu_ar && cd /tmp/vcu_ar
+              llvm-ar x "$OLDPWD/$VCU_OUT/built-in.o"
+              rm -f mtk_vcodec_mem.o
+              llvm-ar rcs "$OLDPWD/$VCU_OUT/built-in.o" *.o
+              cd "$OLDPWD"
+            fi
+            make -j$(nproc --all) -C "$PWD" O="$PWD/out" \
+              CC=clang \
+              HOSTCC=/usr/bin/gcc \
+              HOSTCXX=/usr/bin/g++ \
+              HOSTLD=/usr/bin/ld \
+              LD=ld.lld \
+              AR=llvm-ar \
+              NM=llvm-nm \
+              OBJCOPY=llvm-objcopy \
+              OBJDUMP=llvm-objdump \
+              STRIP=llvm-strip \
+              CLANG_TRIPLE=aarch64-linux-gnu- \
+              CROSS_COMPILE=aarch64-linux-gnu- \
+              CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
+              KCFLAGS="-Wno-error -Wno-unknown-warning-option -Wno-error=pointer-to-int-cast" 2>&1 | tee -a out/build.log
+          fi
 
           test -f out/arch/arm64/boot/Image || test -f out/arch/arm64/boot/Image.gz-dtb
 
-      - name: Show build errors
+      - name: Show first error summary
         if: always()
         run: |
           if [ -f out/build.log ]; then
-            grep -n -C 3 -E "error:|Error 1|undefined reference|duplicate symbol" out/build.log | head -n 60 || true
-          else
-            echo "out/build.log not found"
+            grep -n -C 2 -E "error:|undefined reference|duplicate symbol" out/build.log | head -n 40 || true
           fi
 
-      - name: Upload build log on failure
-        if: failure()
+      - name: Upload build log
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: build-log
