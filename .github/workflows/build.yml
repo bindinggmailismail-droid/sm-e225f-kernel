@@ -37,38 +37,11 @@ jobs:
             printf '\nccflags-y += -Wno-error=pointer-to-int-cast\n' >> "$ECCCI_MK"
           fi
 
-      - name: Fix MTK VCU duplicate symbol
-        run: |
-          VCU_DIR="drivers/media/platform/mtk-vcu"
-          if [ -d "$VCU_DIR" ]; then
-            grep -rn "mtk_vcodec_mem\.c" "$VCU_DIR" || true
-            for f in "$VCU_DIR"/*.c; do
-              [ -f "$f" ] || continue
-              [ "$(basename "$f")" = "mtk_vcodec_mem.c" ] && continue
-              sed -i 's|^\([[:space:]]*#[[:space:]]*include[[:space:]]*["<].*mtk_vcodec_mem\.c[">]\)|/* \1 */|g' "$f"
-            done
-            if [ -f "$VCU_DIR/Makefile" ]; then
-              python3 - <<'PY'
-from pathlib import Path
-p = Path("drivers/media/platform/mtk-vcu/Makefile")
-lines = p.read_text(errors="ignore").splitlines()
-seen_mem = False
-out = []
-for line in lines:
-    if "mtk_vcodec_mem" in line:
-        if seen_mem:
-            continue
-        seen_mem = True
-    out.append(line)
-p.write_text("\n".join(out) + "\n")
-PY
-            fi
-          fi
-
       - name: Configure and compile kernel
         env:
           DEFCONFIG: "f22_00_defconfig"
         run: |
+          set -o pipefail
           export PATH="$PWD/toolchain/bin:/usr/bin:$PATH"
           export ARCH=arm64
           export SUBARCH=arm64
@@ -87,8 +60,7 @@ PY
           export CROSS_COMPILE_ARM32=arm-linux-gnueabi-
 
           mkdir -p out
-          rm -rf out/drivers/media/platform/mtk-vcu
-          make -C "$PWD" O="$PWD/out" CC=clang HOSTCC=/usr/bin/gcc HOSTLD=/usr/bin/ld "$DEFCONFIG"
+          make -C "$PWD" O="$PWD/out" CC=clang HOSTCC=/usr/bin/gcc HOSTLD=/usr/bin/ld "$DEFCONFIG" 2>&1 | tee out/build.log
 
           ./scripts/config --file out/.config -e KALLSYMS
           ./scripts/config --file out/.config -e KALLSYMS_ALL
@@ -96,9 +68,10 @@ PY
           ./scripts/config --file out/.config -e HAVE_KPROBES
           ./scripts/config --file out/.config -e KPROBE_EVENTS
           ./scripts/config --file out/.config -d CC_STACKPROTECTOR_STRONG
-          make -C "$PWD" O="$PWD/out" CC=clang HOSTCC=/usr/bin/gcc HOSTLD=/usr/bin/ld olddefconfig
+          ./scripts/config --file out/.config -d MTK_VCU
+          ./scripts/config --file out/.config -d VIDEO_MEDIATEK_VCU
+          make -C "$PWD" O="$PWD/out" CC=clang HOSTCC=/usr/bin/gcc HOSTLD=/usr/bin/ld olddefconfig 2>&1 | tee -a out/build.log
 
-          set -o pipefail
           make -j$(nproc --all) -C "$PWD" O="$PWD/out" \
             CC=clang \
             HOSTCC=/usr/bin/gcc \
@@ -113,7 +86,7 @@ PY
             CLANG_TRIPLE=aarch64-linux-gnu- \
             CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
-            KCFLAGS="-Wno-error -Wno-unknown-warning-option -Wno-error=pointer-to-int-cast" 2>&1 | tee out/build.log
+            KCFLAGS="-Wno-error -Wno-unknown-warning-option -Wno-error=pointer-to-int-cast" 2>&1 | tee -a out/build.log
 
           test -f out/arch/arm64/boot/Image || test -f out/arch/arm64/boot/Image.gz-dtb
 
@@ -121,7 +94,7 @@ PY
         if: always()
         run: |
           if [ -f out/build.log ]; then
-            grep -n -C 3 -E "error:|Error 1|undefined reference|duplicate symbol" out/build.log | head -n 50 || true
+            grep -n -C 3 -E "error:|Error 1|undefined reference|duplicate symbol" out/build.log | head -n 60 || true
           else
             echo "out/build.log not found"
           fi
