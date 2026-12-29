@@ -7,7 +7,7 @@ jobs:
   build:
     runs-on: ubuntu-22.04
     steps:
-      - name: Checkout source
+      - name: Checkout kernel source
         uses: actions/checkout@v4
 
       - name: Install dependencies
@@ -65,7 +65,7 @@ PY
             fi
           fi
 
-      - name: Configure and build kernel
+      - name: Configure and compile kernel
         env:
           DEFCONFIG: "f22_00_defconfig"
         run: |
@@ -120,10 +120,22 @@ PY
       - name: Show build errors
         if: always()
         run: |
-          grep -n -C 2 "error:" out/build.log | head -n 40 || true
+          if [ -f out/build.log ]; then
+            grep -n -C 3 -E "error:|Error 1|undefined reference|duplicate symbol" out/build.log | head -n 50 || true
+          else
+            echo "out/build.log not found"
+          fi
 
-      - name: Upload built kernel images and log
-        if: always()
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: out/build.log
+          if-no-files-found: ignore
+
+      - name: Upload kernel image
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: SM-E225F-Kernel-Build
@@ -131,5 +143,4 @@ PY
             out/arch/arm64/boot/Image
             out/arch/arm64/boot/Image.gz
             out/arch/arm64/boot/Image.gz-dtb
-            out/build.log
           if-no-files-found: warn
